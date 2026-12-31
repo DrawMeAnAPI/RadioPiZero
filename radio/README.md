@@ -263,7 +263,7 @@ If something looks wrong, add this section to `~/radio/config.toml`, change the 
 [screen]
 rotation = 270     # 0, 90, 180 or 270
 invert = true      # false if the colours look like a photo negative
-speed_mhz = 40     # try 20 if the picture is garbled
+speed_mhz = 20     # try 10 if the picture is black or garbled
 volume_step = 5
 ```
 

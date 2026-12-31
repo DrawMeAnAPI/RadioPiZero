@@ -34,7 +34,7 @@ SIZE = 240
 SETTINGS = {
     "rotation": 270,  # 0, 90, 180 or 270
     "invert": True,  # set to false if the colours look like a photo negative
-    "speed_mhz": 40,  # lower it if the picture is garbled
+    "speed_mhz": 20,  # lower it if the picture is black or garbled (40 was too fast)
     "volume_step": 5,
 }
 
