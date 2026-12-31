@@ -3,6 +3,14 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+# If the power was cut just after copying, files can be the right size but full of zeros
+for f in radio *.py *.service config.toml; do
+    if [ "$(tr -dc '\000' < "$f" | wc -c)" -ne 0 ]; then
+        echo "ERROR: $f is damaged (null bytes). Copy it to the Pi again, run 'sync', then retry." >&2
+        exit 1
+    fi
+done
+
 echo "== Python environment (spotipy for Spotify control)"
 sudo apt install -y python3-venv
 # --system-site-packages: lets panel.py use apt's Pillow, spidev and gpiozero
@@ -38,6 +46,8 @@ systemctl --user enable panel.service     # starts after the reboot, once SPI is
 echo "== 'radio' command"
 chmod +x radio radiod.py panel.py spotify_login.py
 sudo ln -sf "$PWD/radio" /usr/local/bin/radio
+
+sync  # write everything to the SD card now, in case the power is cut
 
 echo
 echo "Done. Try:  radio list   then   radio fip"
