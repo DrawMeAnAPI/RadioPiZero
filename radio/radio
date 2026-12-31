@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""radio: control the radio daemon.  Examples:  radio fip | radio stop | radio vol +10 | radio status"""
+import os
+import socket
+import sys
+
+SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}"), "radio.sock")
+command = " ".join(sys.argv[1:]) or "status"
+
+try:
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(30)
+        s.connect(SOCK)
+        s.sendall(command.encode() + b"\n")
+        reply = b""
+        while chunk := s.recv(4096):
+            reply += chunk
+except (FileNotFoundError, ConnectionRefusedError):
+    sys.exit("radio daemon not running. Check: systemctl --user status radiod")
+
+print(reply.decode().rstrip())

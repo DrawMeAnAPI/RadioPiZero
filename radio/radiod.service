@@ -1,0 +1,12 @@
+[Unit]
+Description=Internet radio daemon
+After=pipewire.service pipewire-pulse.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+
+[Service]
+ExecStart=%h/radio/venv/bin/python %h/radio/radiod.py
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
