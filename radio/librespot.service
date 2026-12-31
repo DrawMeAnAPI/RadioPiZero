@@ -1,0 +1,21 @@
+[Unit]
+Description=Spotify Connect speaker (librespot)
+After=pipewire-pulse.service wireplumber.service
+Wants=pipewire-pulse.service
+
+[Service]
+# --name must match device_name in config.toml
+ExecStart=/usr/bin/librespot \
+    --name RadioPiZero \
+    --device-type speaker \
+    --backend pulseaudio \
+    --bitrate 160 \
+    --cache %h/.cache/librespot \
+    --disable-audio-cache \
+    --initial-volume 70 \
+    --enable-volume-normalisation
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

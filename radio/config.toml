@@ -1,0 +1,38 @@
+# Radio configuration. After editing:  systemctl --user restart radiod
+
+# Bluetooth speaker MAC address (JBL-FlipPete5)
+speaker = "B8:F6:53:E5:B3:28"
+
+# Station that starts by itself when the Pi boots ("" = none)
+autoplay = "fip"
+
+[spotify]
+# From https://developer.spotify.com/dashboard (leave empty to disable Spotify)
+client_id = ""
+client_secret = ""
+redirect_uri = "http://127.0.0.1:8888/callback"
+# Name the Pi shows up as in Spotify Connect (must match librespot.service --name)
+device_name = "RadioPiZero"
+
+# Stations: the [stations.<key>] key is what you type, e.g. "radio fip"
+# Radio streams use url = ..., Spotify uses spotify = "spotify:playlist:..."
+
+[stations.fip]
+name = "FIP"
+url = "https://icecast.radiofrance.fr/fip-hifi.aac?id=radiofrance"
+
+[stations.rtl2]
+name = "RTL2"
+url = "https://icecast.rtl2.fr/rtl2-1-44-128"
+
+[stations.nova]
+name = "Radio Nova"
+url = "https://novazz.ice.infomaniak.ch/novazz-128.mp3"
+
+[stations.ici]
+name = "ICI Première Montréal"
+url = "https://rcavliveaudio.akamaized.net/hls/live/2006635/P-2QMTL0_MTL/master.m3u8"
+
+[stations.spotify]
+name = "Spotify mix"
+spotify = "spotify:playlist:37i9dQZF1E8LzM2trRwShb"
