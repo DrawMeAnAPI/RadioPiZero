@@ -236,6 +236,11 @@ Don't install the vendor's drivers or images: `panel.py` drives the screen direc
 3. On the Mac, from the repo folder. **Don't copy `config.toml`**: it would erase the Spotify keys saved on the Pi.
    ```bash
    scp radio/{radiod.py,panel.py,panel.service,install.sh} pierre@RadioPiZero.local:radio/
+   # Write the files to the SD card now: unplugging too early leaves them full of zeros
+   ssh pierre@RadioPiZero.local sync
+   # Compare the checksums: both lists must match
+   (cd radio && md5 -r radiod.py panel.py panel.service install.sh)
+   ssh pierre@RadioPiZero.local 'cd radio && md5sum radiod.py panel.py panel.service install.sh'
    ```
 4. On the Pi:
    ```bash
@@ -263,6 +268,10 @@ volume_step = 5
 ```
 
 Log: `journalctl --user -u panel -f`
+
+**"source code cannot contain null bytes"**: the file was damaged on the SD card, usually because
+the power was cut just after copying. Redo steps 3 and 4 of section 15, and always
+`sudo poweroff` before unplugging.
 
 ## Pinout (BCM numbers)
 
