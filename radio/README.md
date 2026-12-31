@@ -155,7 +155,7 @@ bash ~/radio/install.sh
 ## 11. Use it
 
 ```bash
-radio list        # stations and their keys: fip, rtl2, nova, ici, mix
+radio list        # stations and their keys: fip, rtl2, nova, ici, spotify
 radio fip         # play FIP (same command again = stop)
 radio nova        # switch to Radio Nova
 radio status      # what's playing (+ track title when the station sends it)
@@ -192,7 +192,7 @@ systemctl --user status radiod librespot
 5. Restart and test:
    ```bash
    systemctl --user restart radiod
-   radio mix
+   radio spotify
    ```
 
 ## 13. Boot test
