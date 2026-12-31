@@ -130,9 +130,10 @@ Files in `~/radio/` on the Pi:
 |---|---|
 | `config.toml` | Stations, speaker, autoplay, Spotify keys |
 | `radiod.py` | Background service: plays streams (mpv), keeps the speaker connected, restarts dropped streams, controls Spotify |
+| `panel.py` | Screen and buttons |
 | `radio` | Command to control it (`radio fip`, `radio stop`…) |
 | `spotify_login.py` | One-time Spotify login |
-| `radiod.service`, `librespot.service` | Start everything at boot |
+| `radiod.service`, `librespot.service`, `panel.service` | Start everything at boot |
 | `install.sh` | Installs all of the above |
 
 ## 10. Copy the files to the Pi and install
@@ -161,6 +162,8 @@ radio nova        # switch to Radio Nova
 radio status      # what's playing (+ track title when the station sends it)
 radio vol +10     # volume up 10% (also: vol -10, vol 60)
 radio stop        # stop everything
+radio next        # next station (also: prev)
+radio toggle      # stop, or resume the last station
 ```
 
 Logs and service control:
@@ -212,3 +215,61 @@ sudo raspi-config
 
 To change anything later (stations, Spotify login, updates): same menu → **No** → reboot,
 make the changes, then turn it back on.
+
+---
+
+# Part 3: screen and buttons
+
+Board: Spotpear 1.54" Game LCD (ST7789V, 240x240), [vendor page](https://spotpear.com/index.php/index/study/detail/id/65.html).
+Don't install the vendor's drivers or images: `panel.py` drives the screen directly.
+
+| Button | Action |
+|---|---|
+| Left / Right | Previous / next station |
+| Up / Down | Volume (hold to repeat) |
+| A | Play / stop |
+
+## 15. Install
+
+1. If read-only mode is on, turn it off first (section 14).
+2. `sudo poweroff`, unplug, fit the board on the 40-pin header (check that pin 1 lines up), plug back in.
+3. On the Mac, from the repo folder. **Don't copy `config.toml`**: it would erase the Spotify keys saved on the Pi.
+   ```bash
+   scp radio/{radiod.py,panel.py,panel.service,install.sh} pierre@RadioPiZero.local:radio/
+   ```
+4. On the Pi:
+   ```bash
+   bash ~/radio/install.sh
+   sudo reboot
+   ```
+
+## 16. Test the screen and buttons
+
+```bash
+systemctl --user stop panel
+~/radio/venv/bin/python ~/radio/panel.py --test    # press each button, Ctrl+C to quit
+systemctl --user start panel
+```
+
+If something looks wrong, add this section to `~/radio/config.toml`, change the value, then
+`systemctl --user restart panel`:
+
+```toml
+[screen]
+rotation = 270     # 0, 90, 180 or 270
+invert = true      # false if the colours look like a photo negative
+speed_mhz = 40     # try 20 if the picture is garbled
+volume_step = 5
+```
+
+Log: `journalctl --user -u panel -f`
+
+## Pinout (BCM numbers)
+
+| Function | GPIO | Function | GPIO |
+|---|---|---|---|
+| LCD CS / SCK / MOSI | 8 / 11 / 10 | Up / Down | 16 / 5 |
+| LCD DC / RST | 22 / 27 | Left / Right | 6 / 13 |
+| Touch CS / IRQ / MISO (unused) | 7 / 17 / 9 | A / B / X / Y | 21 / 20 / 15 / 12 |
+| Joystick press | 3 | Start / Select | 19 / 26 |
+| | | TL / TR | 14 / 23 |
