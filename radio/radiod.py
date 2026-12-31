@@ -8,9 +8,12 @@ Reads one-line text commands on a Unix socket ($XDG_RUNTIME_DIR/radio.sock):
   vol <+N|-N|N>    change volume, in percent
   status           what's playing
   list             list stations
+  next / prev      play the next / previous station
+  toggle           stop, or resume the last station
+  json             state as one line of JSON (for the screen)
 
-The `radio` command is a thin client for this socket. The keypad listener
-(coming later) will send the same commands.
+The `radio` command is a thin client for this socket. The screen and buttons
+(panel.py) use the same commands.
 """
 
 import json
@@ -63,8 +66,8 @@ class Mpv:
 
     def command(self, *args):
         """Send a command to mpv and return its 'data' (None on mpv error)."""
-        self.ensure_running()
         with self._lock:
+            self.ensure_running()  # under the lock, so two threads can't both start mpv
             self._req += 1
             req = self._req
             with socket.socket(socket.AF_UNIX) as s:
@@ -175,14 +178,18 @@ class Radio:
         self.mpv = Mpv()
         self.spotify = Spotify(CONFIG.get("spotify", {}))
         self.current = None  # key of the playing station, or None
+        self.last = None  # key of the last station played, for next/prev/toggle
         self.lock = threading.RLock()
         self._speaker_ok = None
+        self._volume = None  # percent, cached for the screen
+        self._spotify_title = None  # cached for the screen (asking Spotify is slow)
 
     # --- actions -----------------------------------------------------------
 
     def play(self, key):
         st = self.stations[key]
         with self.lock:
+            self.autoplay = None  # a manual choice beats a pending boot autoplay
             if "spotify" in st:
                 self.spotify.play(st["spotify"])  # first, so a Spotify error leaves the radio playing
                 self.mpv.stop()
@@ -190,12 +197,14 @@ class Radio:
                 if self.current and "spotify" in self.stations[self.current]:
                     self.spotify.pause()
                 self.mpv.play(st["url"])
-            self.current = key
+            self.current = self.last = key
+            self._spotify_title = None
         log.info("playing %s", st["name"])
         return f"▶ {st['name']}"
 
     def stop(self):
         with self.lock:
+            self.autoplay = None
             self.mpv.stop()
             if self.current and "spotify" in self.stations[self.current]:
                 self.spotify.pause()
@@ -206,12 +215,42 @@ class Radio:
     def toggle(self, key):
         return self.stop() if self.current == key else self.play(key)
 
+    def playable(self):
+        """Station keys that next/prev go through (no Spotify if it isn't configured)."""
+        return [k for k, st in self.stations.items() if "spotify" not in st or self.spotify.enabled]
+
+    def resume_key(self):
+        """The station to resume: last played, else the boot station, else the first one."""
+        keys = self.playable()
+        for key in (self.last, CONFIG.get("autoplay")):
+            if key in keys:
+                return key
+        return keys[0]
+
+    def step(self, offset):
+        with self.lock:
+            keys = self.playable()
+            return self.play(keys[(keys.index(self.resume_key()) + offset) % len(keys)])
+
+    def toggle_last(self):
+        with self.lock:
+            return self.stop() if self.current else self.play(self.resume_key())
+
+    def refresh_volume(self):
+        """Read the volume into the cache; returns wpctl's text ("Volume: 0.60")."""
+        out = subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+        try:
+            self._volume = round(float(out.split()[1]) * 100)
+        except (IndexError, ValueError):
+            self._volume = None
+        return out
+
     def volume(self, arg):
         # "+5" -> "5%+", "-5" -> "5%-", "60" -> "60%"
         spec = f"{arg[1:]}%{arg[0]}" if arg[0] in "+-" else f"{arg}%"
         subprocess.run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", spec], check=True)
-        return subprocess.run(["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"],
-                              capture_output=True, text=True).stdout.strip()
+        return self.refresh_volume()
 
     def status(self):
         if not self.current:
@@ -222,6 +261,30 @@ class Radio:
         else:
             title = self.mpv.title()
         return f"▶ {st['name']}" + (f" — {title}" if title else "")
+
+    def state(self):
+        """State for the screen. Asked every second: only cached values and mpv, and no
+        self.lock, which can be held for seconds during a Spotify call."""
+        current = self.current
+        keys = self.playable()
+        key = current or self.resume_key()
+        title = None
+        if current and "spotify" in self.stations[current]:
+            title = self._spotify_title
+        elif current:
+            try:
+                title = self.mpv.title()
+            except (OSError, RuntimeError) as e:
+                log.warning("could not read the title: %s", e)
+        return {
+            "playing": current is not None,
+            "station": self.stations[key]["name"],
+            "index": keys.index(key) + 1 if key in keys else None,
+            "count": len(keys),
+            "title": title or None,
+            "volume": self._volume,
+            "speaker": self._speaker_ok if self.speaker else True,  # None = not checked yet
+        }
 
     def handle(self, line):
         parts = line.split()
@@ -236,11 +299,17 @@ class Radio:
             return self.stop()
         if cmd in ("vol", "volume") and args:
             return self.volume(args[0])
+        if cmd in ("next", "prev"):
+            return self.step(1 if cmd == "next" else -1)
+        if cmd == "toggle":
+            return self.toggle_last()
+        if cmd == "json":
+            return json.dumps(self.state(), ensure_ascii=False)
         if cmd == "status":
             return self.status()
         if cmd == "list":
             return "\n".join(f"{k:8} {v['name']}" for k, v in self.stations.items())
-        return f"unknown command: {line}\ntry: list, status, stop, vol +5, or a station key"
+        return f"unknown command: {line}\ntry: list, status, stop, next, prev, toggle, vol +5, or a station key"
 
     # --- background --------------------------------------------------------
 
@@ -254,24 +323,32 @@ class Radio:
                     if not speaker_ok:
                         if self._speaker_ok is not False:
                             log.info("speaker not connected, trying to connect")
+                        self._speaker_ok = False  # now: connecting can take 30 s
                         bluetooth_connect(self.speaker)
                         speaker_ok = bluetooth_connected(self.speaker)
                     if speaker_ok and self._speaker_ok is not True:
                         log.info("speaker connected")
                     self._speaker_ok = speaker_ok
 
-                if speaker_ok and self.autoplay:
-                    key, self.autoplay = self.autoplay, None
-                    if key in self.stations:
-                        self.play(key)
-                    else:
-                        log.warning("autoplay station '%s' not in config", key)
+                with self.lock:
+                    if speaker_ok and self.autoplay:
+                        key, self.autoplay = self.autoplay, None
+                        if key in self.stations:
+                            self.play(key)
+                        else:
+                            log.warning("autoplay station '%s' not in config", key)
 
                 with self.lock:
                     st = self.stations.get(self.current) if self.current else None
                     if st and "url" in st and self.mpv.idle():
                         log.warning("%s stream stopped, reloading", st["name"])
                         self.mpv.play(st["url"])
+
+                self.refresh_volume()
+                if st and "spotify" in st:
+                    title = self.spotify.now_playing()
+                    if self.stations.get(self.current) is st:  # not switched meanwhile
+                        self._spotify_title = title
             except Exception:
                 log.exception("watchdog error")
             time.sleep(WATCHDOG_INTERVAL)
